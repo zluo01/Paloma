@@ -20,6 +20,9 @@ pub(super) const MODELS_URL: &str = "https://api.anthropic.com/v1/models";
 const CLAUDE_CODE_SYSTEM_PROMPT: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 const EFFORT_ORDER: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
+/// https://platform.claude.com/docs/en/build-with-claude/effort
+const MAX_OUTPUT_TOKENS: u32 = 128_000;
+
 /// https://github.com/anthropics/anthropic-sdk-typescript/blob/main/src/resources/messages/messages.ts#L3349-L3358
 /// https://github.com/anthropics/anthropic-sdk-typescript/blob/main/src/resources/messages/messages.ts#L3041-L3331
 /// https://github.com/anthropics/anthropic-sdk-typescript/blob/main/src/resources/messages/messages.ts#L1776-L1799
@@ -83,7 +86,7 @@ pub(super) fn build_request_body(request: &ChatRequest, backend_id: String) -> V
     }
 
     serde_json::json!({
-        "max_tokens": 16000,
+        "max_tokens": MAX_OUTPUT_TOKENS,
         "model": request.model,
         "system": system_prompt,
         "messages": messages,
@@ -210,7 +213,17 @@ pub(super) async fn response_event_stream(
                         return;
                     },
                 },
-                "message_delta" => continue,
+                "message_delta" => {
+                    if let Err(e) = serde_json::from_str(&frame.data)
+                        .map_err(ProviderError::from)
+                        .and_then(|v| parse_message_delta(&v))
+                    {
+                        dispatcher
+                            .send_chat_event(chat_response::Payload::Error(e.to_string()))
+                            .await;
+                        return;
+                    }
+                },
                 "message_stop" => {
                     dispatcher
                         .send_chat_event(chat_response::Payload::Done(Done {}))
@@ -414,6 +427,19 @@ fn finalize_block_content(placeholder: Option<BlockState>) -> Result<Option<Conv
     }
 }
 
+/// `message_delta` carries the reason the turn ended. Anything other than the
+/// model finishing on its own is an error, so a reply that was cut short is
+/// not reported as a completed one.
+/// https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons
+fn parse_message_delta(data: &Value) -> Result<()> {
+    match data.pointer("/delta/stop_reason").and_then(Value::as_str) {
+        None | Some("end_turn" | "tool_use" | "stop_sequence") => Ok(()),
+        Some(other) => Err(ProviderError::Other(format!(
+            "model stopped early: {other}"
+        ))),
+    }
+}
+
 /// https://platform.claude.com/docs/en/build-with-claude/streaming#error-events
 pub(super) fn parse_stream_error(data: &str) -> ProviderError {
     let message = serde_json::from_str::<Value>(data)
@@ -594,6 +620,20 @@ mod build_request_body_tests {
         assert_ne!(
             body.pointer("/system/0/text").and_then(Value::as_str),
             Some(CLAUDE_CODE_SYSTEM_PROMPT)
+        );
+    }
+
+    #[test]
+    fn requests_adaptive_thinking_with_full_output_budget() {
+        let body = build_request_body(&request(), backend_id::CLAUDE_CODE.into());
+
+        assert_eq!(
+            body.get("thinking"),
+            Some(&serde_json::json!({ "type": "adaptive" }))
+        );
+        assert_eq!(
+            body.get("max_tokens").and_then(Value::as_u64),
+            Some(128_000)
         );
     }
 
@@ -1400,6 +1440,66 @@ mod parse_content_delta_tests {
                 "input": r#"{"query": "weather NYC today"}"#
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod parse_message_delta_tests {
+    use super::*;
+
+    /// https://platform.claude.com/docs/en/build-with-claude/streaming#event-types
+    fn message_delta(stop_reason: Value) -> Value {
+        serde_json::json!({
+            "type": "message_delta",
+            "delta": {
+                "stop_reason": stop_reason,
+                "stop_sequence": null
+            },
+            "usage": { "output_tokens": 15 }
+        })
+    }
+
+    fn stop_error(reason: &str) -> String {
+        match parse_message_delta(&message_delta(reason.into())) {
+            Err(error) => error.to_string(),
+            Ok(()) => panic!("stop reason {reason} should not complete the message"),
+        }
+    }
+
+    #[test]
+    fn finished_turn_stop_reasons_complete_the_message() {
+        for reason in ["end_turn", "tool_use", "stop_sequence"] {
+            assert!(
+                parse_message_delta(&message_delta(reason.into())).is_ok(),
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn cut_short_stop_reasons_are_errors_naming_the_reason() {
+        for reason in [
+            "max_tokens",
+            "refusal",
+            "pause_turn",
+            "model_context_window_exceeded",
+        ] {
+            assert_eq!(stop_error(reason), format!("model stopped early: {reason}"));
+        }
+    }
+
+    #[test]
+    fn unknown_stop_reason_is_an_error() {
+        assert_eq!(
+            stop_error("some_future_reason"),
+            "model stopped early: some_future_reason"
+        );
+    }
+
+    #[test]
+    fn delta_without_stop_reason_is_not_an_error() {
+        assert!(parse_message_delta(&message_delta(Value::Null)).is_ok());
+        assert!(parse_message_delta(&serde_json::json!({ "type": "message_delta" })).is_ok());
     }
 }
 
