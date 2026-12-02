@@ -73,8 +73,8 @@ tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", features = ["codec"] }
 uniffi = "0.32.2"
 uuid = { version = "1.29.2", default-features = false, features = ["v7", "std"] }
-windows = { version = "0.62.2", default-features = false }
-windows-sys = { version = "0.61.2", default-features = false }
+windows = { version = "0.101.0", default-features = false }
+windows-sys = { version = "0.101.0", default-features = false }
 
 [profile.release]
 lto = "thin"
