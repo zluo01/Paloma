@@ -5486,8 +5486,8 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen-cs"
-version = "0.12.0+v0.32.0"
-source = "git+https://github.com/NordSecurity/uniffi-bindgen-cs?tag=v0.12.0%2Bv0.32.0#fc32e9bbf91ee66b0b92241f575cbce1bf5e3151"
+version = "0.12.1+v0.32.2"
+source = "git+https://github.com/NordSecurity/uniffi-bindgen-cs?tag=v0.12.1%2Bv0.32.2#b9c7a749336545753068aff0e454cefe392ae22d"
 dependencies = [
  "anyhow",
  "askama 0.13.1",
