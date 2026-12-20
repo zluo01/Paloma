@@ -1,0 +1,90 @@
+{
+  "model" : "deepseek-v4-pro",
+  "messages" : [ {
+    "role" : "system",
+    "content" : "instruction"
+  }, {
+    "role" : "system",
+    "content" : "<environment_context/>"
+  }, {
+    "role" : "user",
+    "content" : [ {
+      "type" : "text",
+      "text" : "prompt"
+    } ]
+  }, {
+    "role" : "assistant",
+    "content" : "Sure, let me fire off multiple price lookups simultaneously to show you the results (and yes, parallel calls are faster than sequential).",
+    "tool_calls" : [ {
+      "id" : "call_00_xAz8cMMZEJQbjVaS8Rz99204",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__get_prices_by_name",
+        "arguments" : "{\"name\": \"Pact of Negation\"}"
+      }
+    }, {
+      "id" : "call_01_dEXJ4ybYkyLcrxz61xYc0880",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__get_prices_by_name",
+        "arguments" : "{\"name\": \"Ancestral Vision\"}"
+      }
+    }, {
+      "id" : "call_02_Qm3xVb9sLp1KdT7uWzHn4402",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__get_prices_by_name",
+        "arguments" : "{\"name\": \"Rograkh, Son of Rohgahh\"}"
+      }
+    }, {
+      "id" : "call_03_Ye5cRj2mNv8sBq0aXk6f7713",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__get_prices_by_name",
+        "arguments" : "{\"name\": \"Asmoranomardicadaistinaculdacar\"}"
+      }
+    }, {
+      "id" : "call_04_Hf1uPw4dGz6yTl3oCs9e2211",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__get_prices_by_name",
+        "arguments" : "{\"name\": \"Force of Will\"}"
+      }
+    } ]
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_00_xAz8cMMZEJQbjVaS8Rz99204",
+    "content" : "result of call_00_xAz8cMMZEJQbjVaS8Rz99204"
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_01_dEXJ4ybYkyLcrxz61xYc0880",
+    "content" : "result of call_01_dEXJ4ybYkyLcrxz61xYc0880"
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_02_Qm3xVb9sLp1KdT7uWzHn4402",
+    "content" : "result of call_02_Qm3xVb9sLp1KdT7uWzHn4402"
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_03_Ye5cRj2mNv8sBq0aXk6f7713",
+    "content" : "result of call_03_Ye5cRj2mNv8sBq0aXk6f7713"
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_04_Hf1uPw4dGz6yTl3oCs9e2211",
+    "content" : "result of call_04_Hf1uPw4dGz6yTl3oCs9e2211"
+  } ],
+  "stream" : true,
+  "thinking" : {
+    "type" : "enabled"
+  },
+  "reasoning_effort" : "high",
+  "tools" : [ {
+    "type" : "function",
+    "function" : {
+      "name" : "lookup",
+      "description" : "Looks something up.",
+      "parameters" : {
+        "type" : "object"
+      }
+    }
+  } ]
+}

@@ -1,11 +1,20 @@
 package helper;
 
+import com.github.zluo01.paloma.proto.v1.ChatRequestMessage;
+import com.github.zluo01.paloma.proto.v1.ConversationItem;
+import com.github.zluo01.paloma.proto.v1.ConversationMessage;
+import com.github.zluo01.paloma.proto.v1.MessageContentItem;
+import com.github.zluo01.paloma.proto.v1.ToolCall;
+import com.github.zluo01.paloma.proto.v1.ToolResult;
+import com.github.zluo01.paloma.proto.v1.UserPrompt;
+import constants.Constants;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonObject;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,6 +56,55 @@ public final class Fixtures {
   public static List<JsonObject> deltas(final String name) throws IOException {
     return chunks(name).stream()
         .map(chunk -> chunk.getJsonArray("choices").getJsonObject(0).getJsonObject("delta"))
+        .toList();
+  }
+
+  public static List<ChatRequestMessage> history(final String name) throws IOException {
+    final var text = new StringBuilder();
+    final var calls = new ArrayList<ToolCall.Builder>();
+    for (final JsonObject delta : deltas(name)) {
+      if (delta.getString("content") != null) {
+        text.append(delta.getString("content"));
+      }
+      if (delta.getJsonArray("tool_calls") != null) {
+        final var call = delta.getJsonArray("tool_calls").getJsonObject(0);
+        final var function = call.getJsonObject("function");
+        if (call.getString("id") != null) {
+          calls.add(
+              ToolCall.newBuilder()
+                  .setCallId(call.getString("id"))
+                  .setName(function.getString("name")));
+        }
+        final var current = calls.getLast();
+        current.setArguments(current.getArguments() + function.getString("arguments"));
+      }
+    }
+
+    final var items = new ArrayList<ConversationItem.Builder>();
+    items.add(
+        ConversationItem.newBuilder().setUserPrompt(UserPrompt.newBuilder().setPrompt("prompt")));
+    items.add(
+        ConversationItem.newBuilder()
+            .setMessage(
+                ConversationMessage.newBuilder()
+                    .addMessage(MessageContentItem.newBuilder().setContent(text.toString()))));
+    calls.forEach(call -> items.add(ConversationItem.newBuilder().setToolCall(call)));
+    calls.forEach(call ->
+        items.add(
+            ConversationItem.newBuilder()
+                .setToolResult(
+                    ToolResult.newBuilder()
+                        .setCallId(call.getCallId())
+                        .setName(call.getName())
+                        .setOutput("result of " + call.getCallId()))));
+
+    return items.stream()
+        .map(item ->
+            ChatRequestMessage.newBuilder()
+                .setProviderId(Constants.PROVIDER_ID)
+                .setBackendId(Constants.BACKEND_ID)
+                .setItem(item)
+                .build())
         .toList();
   }
 }

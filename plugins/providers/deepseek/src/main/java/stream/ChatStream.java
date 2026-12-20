@@ -4,6 +4,7 @@ import com.github.zluo01.paloma.proto.v1.ChatResponse;
 import com.github.zluo01.paloma.proto.v1.Done;
 import com.github.zluo01.paloma.proto.v1.ResponseEvent;
 import constants.Constants;
+import entities.RequestBody;
 import enums.MessageEvent;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpResponseStatus;
@@ -53,8 +54,9 @@ public final class ChatStream {
     this.onClosed = onClosed;
   }
 
-  public void start(final JsonObject body) {
+  public void start(final RequestBody requestBody) {
     resetIdleTimeout();
+    final String body = JsonObject.mapFrom(requestBody).encode();
     httpClient
         .request(HttpMethod.POST, "/chat/completions")
         .compose(req -> {
@@ -63,7 +65,7 @@ public final class ChatStream {
               .putHeader(HttpHeaders.CONTENT_TYPE, HttpHeaderValues.APPLICATION_JSON)
               .putHeader(HttpHeaders.USER_AGENT, Constants.USER_AGENT)
               .putHeader(HttpHeaders.ACCEPT, HttpHeaderValues.TEXT_EVENT_STREAM)
-              .send(body.encode());
+              .send(body);
         })
         .onSuccess(this::onResponse)
         .onFailure(e -> fail("Fail to connect to " + Constants.BACKEND_ID + ": " + e.getMessage()));

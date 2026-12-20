@@ -6,5 +6,55 @@
     {
       "glob": "deepseek.svg"
     }
+  ],
+  "reflection": [
+    {
+      "type": "entities.RequestBody",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.RequestBody$Serializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "entities.UserPromptMessage",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.UserPromptMessage$Serializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "entities.AssistantMessage",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.AssistantMessage$Serializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "entities.ToolCallMessage",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.ToolCallMessage$Serializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "entities.ToolResultMessage",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.ToolResultMessage$Serializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "entities.ToolMessage",
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "entities.ToolMessage$Serializer",
+      "allDeclaredConstructors": true
+    }
   ]
 }

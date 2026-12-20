@@ -1,0 +1,34 @@
+{
+  "model" : "deepseek-v4-pro",
+  "messages" : [ {
+    "role" : "system",
+    "content" : "instruction"
+  }, {
+    "role" : "system",
+    "content" : "<environment_context/>"
+  }, {
+    "role" : "user",
+    "content" : [ {
+      "type" : "text",
+      "text" : "prompt"
+    } ]
+  }, {
+    "role" : "assistant",
+    "content" : "The question can be read in two ways, so I'll cover both:\n\n## 1️⃣ If you mean a language **to write terminal applications** (CLI tools)\n\nA good terminal language should be fast, easy to distribute (single binary), handle terminal I/O well, and have decent ecosystem for args parsing, colors, progress bars, etc.\n\n- **Rust** – Excellent performance, memory safety, single static binary, superb libraries (`clap`, `crossterm`, `ratatui`). Great for long‑running or complex TUIs.\n- **Go** – Fast compilation, simple syntax, cross‑compile friendly, strong standard library (`flag`, templates), easily produces statically linked binaries. Ideal for CLI tools that serve as glue or small networked services.\n- **C** – Ultimate control and smallest footprint, but requires careful coding. Good if you're building something extremely minimal or targeting embedded systems.\n- **Zig** – Similar to C but more modern, with easy cross‑compilation and a growing ecosystem.\n- **Python** – Ubiquitous, rich ecosystem (`click`, `rich`), but slower startup (problem for very short‑lived commands) and requires a runtime. Best for quick scripts, automation, or internal tooling.\n\n*My pick for most new CLI projects:* **Rust** for performance and safety, **Go** if simplicity matters more.\n\n## 2️⃣ If you mean a **shell scripting language for the terminal**\n\n- **Bash** – Universal, built into almost every Unix‑like system. Simple for glue, but limited for complex logic.\n- **POSIX sh** – Even stricter portability.\n- **Fish** – Modern, user‑friendly interactive shell. Its scripting language is cleaner but less portable.\n- **Zsh** – Very powerful, often used as login shell; can be scripted but mainly for personal customization.\n- **Python/Perl** – Often used as a replacement for shell scripts when logic becomes complex (Python’s `subprocess`, `pathlib` are great).\n- **Nushell** – A newer shell with structured data; its scripting language is designed for modern pipelines.\n\nFor portable, maintainable scripts that handle JSON, errors, or file manipulation well, I’d lean toward **Python** over plain shell.\n\n---\n\nLet me know which angle you had in mind (building a terminal app vs. scripting *in* the terminal), and I can give more specific guidance or examples."
+  } ],
+  "stream" : true,
+  "thinking" : {
+    "type" : "enabled"
+  },
+  "reasoning_effort" : "high",
+  "tools" : [ {
+    "type" : "function",
+    "function" : {
+      "name" : "lookup",
+      "description" : "Looks something up.",
+      "parameters" : {
+        "type" : "object"
+      }
+    }
+  } ]
+}

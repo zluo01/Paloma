@@ -1,0 +1,45 @@
+{
+  "model" : "deepseek-v4-pro",
+  "messages" : [ {
+    "role" : "system",
+    "content" : "instruction"
+  }, {
+    "role" : "system",
+    "content" : "<environment_context/>"
+  }, {
+    "role" : "user",
+    "content" : [ {
+      "type" : "text",
+      "text" : "prompt"
+    } ]
+  }, {
+    "role" : "assistant",
+    "tool_calls" : [ {
+      "id" : "call_00_SmYiIBb9lwglCJzAoCyD9731",
+      "type" : "function",
+      "function" : {
+        "name" : "mcp__scryfall__search_cards",
+        "arguments" : "{\"query\": \"c:u (t:instant or t:sorcery) mana>=0 phyrexian\"}"
+      }
+    } ]
+  }, {
+    "role" : "tool",
+    "tool_call_id" : "call_00_SmYiIBb9lwglCJzAoCyD9731",
+    "content" : "result of call_00_SmYiIBb9lwglCJzAoCyD9731"
+  } ],
+  "stream" : true,
+  "thinking" : {
+    "type" : "enabled"
+  },
+  "reasoning_effort" : "high",
+  "tools" : [ {
+    "type" : "function",
+    "function" : {
+      "name" : "lookup",
+      "description" : "Looks something up.",
+      "parameters" : {
+        "type" : "object"
+      }
+    }
+  } ]
+}

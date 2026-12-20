@@ -2,17 +2,19 @@ import com.github.zluo01.paloma.proto.v1.ChatRequest;
 import com.github.zluo01.paloma.proto.v1.ChatRequestMessage;
 import com.github.zluo01.paloma.proto.v1.ConversationItem;
 import com.github.zluo01.paloma.proto.v1.ToolDefinition;
-import com.github.zluo01.paloma.proto.v1.UserPrompt;
 import constants.Constants;
+import entities.AssistantMessage;
+import entities.Message;
+import entities.RequestBody;
+import entities.ToolCallMessage;
+import entities.ToolMessage;
+import entities.ToolResultMessage;
+import entities.UserPromptMessage;
 import helpers.DeepSeekModels;
-import io.vertx.core.json.Json;
-import io.vertx.core.json.JsonArray;
-import io.vertx.core.json.JsonObject;
 import java.io.StringWriter;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.logging.Logger;
 import javax.xml.stream.XMLOutputFactory;
@@ -25,16 +27,24 @@ final class DeepSeekCodec {
 
   private DeepSeekCodec() {}
 
-  static JsonObject buildRequestBody(final ChatRequest request, final DeepSeekModels models) {
-    final var messages =
-        new JsonArray()
-            .add(new JsonObject().put("role", "system").put("content", request.getInstruction()))
-            .add(new JsonObject().put("role", "system").put("content", ENVIRONMENT_CONTEXT));
-
+  static RequestBody buildRequestBody(final ChatRequest request, final DeepSeekModels models) {
     final String modelId = request.getModel();
     final boolean supportImage = models.supportImages(modelId);
+    return RequestBody.builder()
+        .instruction(request.getInstruction())
+        .environmentContext(ENVIRONMENT_CONTEXT)
+        .model(modelId)
+        .messages(buildRequestMessages(request.getMessagesList(), supportImage))
+        .tools(buildTools(request.getToolsList()))
+        .reasoningEffort(request.getEffort())
+        .build();
+  }
 
-    for (final ChatRequestMessage message : request.getMessagesList()) {
+  private static List<Message> buildRequestMessages(
+      final List<ChatRequestMessage> chatMessages, final boolean supportImage) {
+    final List<Message> messages = new ArrayList<>();
+    int lastAssistantIndex = -1;
+    for (final ChatRequestMessage message : chatMessages) {
       if (!message.hasItem()) {
         continue;
       }
@@ -43,119 +53,56 @@ final class DeepSeekCodec {
               message.getItem(),
               supportImage,
               Constants.PROVIDER_ID.equals(message.getProviderId()));
-      if (encoded != null) {
-        messages.add(encoded);
+      if (encoded.isPresent()) {
+        final var m = encoded.get();
+
+        // tool calls should populate into the latest assistant message as tool_calls
+        // if history is prompt then tool call, construct a wrapper assistant message
+        if (m instanceof ToolCallMessage toolCallMessage) {
+          if (lastAssistantIndex < 0) {
+            messages.add(new AssistantMessage("", new ArrayList<>()));
+            lastAssistantIndex = messages.size() - 1;
+          }
+          ((AssistantMessage) messages.get(lastAssistantIndex)).addToolCall(toolCallMessage);
+          continue;
+        }
+
+        messages.add(m);
+
+        // reset once the group of tool calls are grouped
+        lastAssistantIndex = m instanceof AssistantMessage ? messages.size() - 1 : -1;
       }
     }
+    return messages;
+  }
 
-    final var body =
-        new JsonObject()
-            .put("model", modelId)
-            .put("messages", messages)
-            .put("stream", true)
-            .put("thinking", new JsonObject().put("type", "enabled"));
-    if (!request.getEffort().isBlank()) {
-      body.put("reasoning_effort", request.getEffort());
+  private static Optional<Message> encodeConversationItem(
+      final ConversationItem item, final boolean supportImage, final boolean sameProvider) {
+    return switch (item.getItemCase()) {
+      case USER_PROMPT -> Optional.of(UserPromptMessage.from(item.getUserPrompt(), supportImage));
+      case MESSAGE -> Optional.of(AssistantMessage.from(item.getMessage()));
+      case TOOL_CALL -> Optional.of(ToolCallMessage.from(item.getToolCall(), sameProvider));
+      case TOOL_RESULT -> {
+        final var result = item.getToolResult();
+        yield Optional.of(new ToolResultMessage(result.getCallId(), result.getOutput()));
+      }
+      case REASONING, HOSTED_TOOL, UNKNOWN, ITEM_NOT_SET -> Optional.empty();
+    };
+  }
+
+  private static List<ToolMessage> buildTools(final List<ToolDefinition> toolDefinitions) {
+    if (toolDefinitions.isEmpty()) {
+      return List.of();
     }
-
-    final var tools = new JsonArray();
-    for (final ToolDefinition tool : request.getToolsList()) {
+    final List<ToolMessage> tools = new ArrayList<>();
+    for (final ToolDefinition tool : toolDefinitions) {
       try {
-        tools.add(
-            new JsonObject()
-                .put("type", "function")
-                .put(
-                    "function",
-                    new JsonObject()
-                        .put("name", tool.getName())
-                        .put("description", tool.getDescription())
-                        .put("parameters", new JsonObject(tool.getParameters()))));
+        tools.add(ToolMessage.from(tool));
       } catch (Exception e) {
         LOGGER.warning("tool " + tool.getName() + " has malformed parameters JSON; skipping tool.");
       }
     }
-    if (!tools.isEmpty()) {
-      body.put("tools", tools);
-    }
-    return body;
-  }
-
-  private static JsonObject encodeConversationItem(
-      final ConversationItem item, final boolean supportImage, final boolean sameProvider) {
-    return switch (item.getItemCase()) {
-      case USER_PROMPT -> {
-        final UserPrompt userPrompt = item.getUserPrompt();
-        if (userPrompt.getContentCount() > 0 && !supportImage) {
-          throw new IllegalArgumentException("Model does not support images.");
-        }
-
-        final List<JsonObject> contents = new ArrayList<>();
-        contents.add(JsonObject.of("type", "text", "text", userPrompt.getPrompt()));
-        userPrompt
-            .getContentList()
-            .forEach(content -> {
-              if (content.hasImage()) {
-                final var image = content.getImage();
-                final String url =
-                    "data:"
-                        + image.getMediaType()
-                        + ";base64,"
-                        + Base64.getEncoder().encodeToString(image.getData().toByteArray());
-                contents.add(
-                    JsonObject.of("type", "image_url", "image_url", JsonObject.of("url", url)));
-              }
-            });
-
-        yield new JsonObject().put("role", "user").put("content", contents);
-      }
-      case MESSAGE -> {
-        final var content = new StringBuilder();
-        item.getMessage().getMessageList().forEach(m -> content.append(m.getContent()));
-        yield new JsonObject().put("role", "assistant").put("content", content.toString());
-      }
-      case TOOL_CALL -> {
-        final var call = item.getToolCall();
-        // Same-provider meta restores reasoning_content onto the assistant
-        // tool-call message; DeepSeek rejects tool-call turns without it.
-        yield metaToObject(call.getProviderMetaMap(), sameProvider)
-            .put("role", "assistant")
-            .put(
-                "tool_calls",
-                new JsonArray()
-                    .add(
-                        new JsonObject()
-                            .put("id", call.getCallId())
-                            .put("type", "function")
-                            .put(
-                                "function",
-                                new JsonObject()
-                                    .put("name", call.getName())
-                                    .put("arguments", call.getArguments()))));
-      }
-      case TOOL_RESULT -> {
-        final var result = item.getToolResult();
-        yield new JsonObject()
-            .put("role", "tool")
-            .put("tool_call_id", result.getCallId())
-            .put("content", result.getOutput());
-      }
-      case REASONING, HOSTED_TOOL, UNKNOWN, ITEM_NOT_SET -> null;
-    };
-  }
-
-  private static JsonObject metaToObject(final Map<String, String> meta, final boolean include) {
-    final var object = new JsonObject();
-    if (!include) {
-      return object;
-    }
-    meta.forEach((key, value) -> {
-      try {
-        object.put(key, Json.decodeValue(value));
-      } catch (Exception e) {
-        LOGGER.warning("skipping malformed provider meta entry " + key);
-      }
-    });
-    return object;
+    return tools;
   }
 
   private static String buildEnvironmentContext() {

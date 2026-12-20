@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.github.zluo01.paloma.proto.v1.ChatResponse.PayloadCase;
 import com.github.zluo01.paloma.proto.v1.ResponseEvent;
+import entities.RequestBody;
 import enums.MessageEvent;
 import helper.Fixtures;
 import helper.MockSseVerticle;
@@ -38,7 +39,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ChatStreamTest {
   private static final long EVENT_ID = 42L;
+  private static final RequestBody REQUEST =
+      RequestBody.builder()
+          .instruction("instruction")
+          .environmentContext("environment")
+          .model("model")
+          .build();
 
+  private static MockSseVerticle server;
   private static HttpClient client;
 
   @Mock private EventBus eventBus;
@@ -48,8 +56,8 @@ class ChatStreamTest {
 
   @BeforeAll
   static void deployMockSse(final Vertx vertx, final VertxTestContext context) throws Throwable {
-    final var verticle = new MockSseVerticle();
-    vertx.deployVerticle(verticle).onComplete(context.succeedingThenComplete());
+    server = new MockSseVerticle();
+    vertx.deployVerticle(server).onComplete(context.succeedingThenComplete());
 
     assertTrue(context.awaitCompletion(5, TimeUnit.SECONDS));
     if (context.failed()) {
@@ -60,7 +68,7 @@ class ChatStreamTest {
         vertx.createHttpClient(
             new HttpClientOptions()
                 .setDefaultHost("localhost")
-                .setDefaultPort(verticle.port())
+                .setDefaultPort(server.port())
                 .setProtocolVersion(HttpVersion.HTTP_2)
                 .setHttp2ClearTextUpgrade(false));
   }
@@ -81,8 +89,8 @@ class ChatStreamTest {
   @Test
   void streamsContentResponse(final Vertx vertx) throws InterruptedException {
     final var closed = new CountDownLatch(1);
-    chatStream(vertx, closed)
-        .start(new JsonObject().put(MockSseVerticle.FIXTURE, Fixtures.RESPONSE));
+    server.respondWith(Fixtures.RESPONSE);
+    chatStream(vertx, closed).start(REQUEST);
     awaitClose(closed);
 
     events.forEach(event -> assertEquals(EVENT_ID, event.getEventId()));
@@ -109,8 +117,8 @@ class ChatStreamTest {
   @Test
   void streamsToolCallResponse(final Vertx vertx) throws InterruptedException {
     final var closed = new CountDownLatch(1);
-    chatStream(vertx, closed)
-        .start(new JsonObject().put(MockSseVerticle.FIXTURE, Fixtures.RESPONSE_W_TOOLCALL));
+    server.respondWith(Fixtures.RESPONSE_W_TOOLCALL);
+    chatStream(vertx, closed).start(REQUEST);
     awaitClose(closed);
 
     final var size = events.size();
@@ -133,8 +141,8 @@ class ChatStreamTest {
   @Test
   void streamsMultiToolCallResponse(final Vertx vertx) throws InterruptedException {
     final var closed = new CountDownLatch(1);
-    chatStream(vertx, closed)
-        .start(new JsonObject().put(MockSseVerticle.FIXTURE, Fixtures.RESPONSE_W_MULTI_TOOLCALLS));
+    server.respondWith(Fixtures.RESPONSE_W_MULTI_TOOLCALLS);
+    chatStream(vertx, closed).start(REQUEST);
     awaitClose(closed);
 
     final var size = events.size();
@@ -176,8 +184,8 @@ class ChatStreamTest {
             {"error":{"message":"Authentication Fails (no such user)","type":"authentication_error","param":null,"code":"invalid_request_error"}}
             """);
     final var closed = new CountDownLatch(1);
-    chatStream(vertx, closed)
-        .start(new JsonObject().put(MockSseVerticle.STATUS, 401).put(MockSseVerticle.BODY, error));
+    server.respondWith(401, error);
+    chatStream(vertx, closed).start(REQUEST);
     awaitClose(closed);
 
     assertEquals(1, events.size());
@@ -194,8 +202,8 @@ class ChatStreamTest {
             throw new IllegalStateException("boom");
           }
         };
-    chatStream(vertx, closed)
-        .start(new JsonObject().put(MockSseVerticle.FIXTURE, Fixtures.RESPONSE));
+    server.respondWith(Fixtures.RESPONSE);
+    chatStream(vertx, closed).start(REQUEST);
     awaitClose(closed);
 
     final var last = events.getLast().getChatResponse();
@@ -223,7 +231,8 @@ class ChatStreamTest {
             default -> {}
           }
         };
-    stream.start(new JsonObject().put(MockSseVerticle.FIXTURE, Fixtures.RESPONSE));
+    server.respondWith(Fixtures.RESPONSE);
+    stream.start(REQUEST);
     awaitClose(closed);
 
     assertEquals(2, events.size());
