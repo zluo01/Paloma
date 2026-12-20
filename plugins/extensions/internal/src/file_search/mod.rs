@@ -212,21 +212,8 @@ impl FileSearch {
 
         let entries: Arc<RwLock<Vec<FileEntry>>> = Arc::new(RwLock::new(Vec::new()));
 
-        // The debouncer callback cannot touch the debouncer that owns it, so
-        // it only forwards affected directories to the maintenance thread.
-        let (dirty_tx, dirty_rx) = mpsc::channel::<Vec<PathBuf>>();
-        let debouncer: FsWatcher = new_debouncer_opt(
-            watcher_config(),
-            move |result: DebounceEventResult| {
-                let Ok(events) = result else { return };
-                let dirs = dirty_dirs(&events);
-                if !dirs.is_empty() {
-                    debug!("file_search: rescanning {dirs:?}");
-                    let _ = dirty_tx.send(dirs);
-                }
-            },
-            NoCache,
-        )?;
+        let (events_tx, events_rx) = mpsc::channel::<DebounceEventResult>();
+        let debouncer: FsWatcher = new_debouncer_opt(watcher_config(), events_tx, NoCache)?;
         let watcher = Arc::new(Mutex::new(debouncer));
 
         // initial index in the background
@@ -257,14 +244,18 @@ impl FileSearch {
             thread::Builder::new()
                 .name("paloma-file-watch".into())
                 .spawn(move || {
-                    while let Ok(first) = dirty_rx.recv() {
+                    while let Ok(first) = events_rx.recv() {
                         // coalesce the whole backlog into one rescan cycle
-                        let mut dirty = first;
-                        while let Ok(more) = dirty_rx.try_recv() {
-                            dirty.extend(more);
+                        let events: Vec<DebouncedEvent> = std::iter::once(first)
+                            .chain(events_rx.try_iter())
+                            .filter_map(Result::ok)
+                            .flatten()
+                            .collect();
+                        let dirty = dirty_dirs(&events);
+                        if dirty.is_empty() {
+                            continue;
                         }
-                        dirty.sort();
-                        dirty.dedup();
+                        debug!("file_search: rescanning {dirty:?}");
                         rescan_dirs(&dirty, &roots, &entries, &watcher);
                     }
                 })
