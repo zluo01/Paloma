@@ -80,7 +80,10 @@ final class DeepSeekCodec {
       final ConversationItem item, final boolean supportImage, final boolean sameProvider) {
     return switch (item.getItemCase()) {
       case USER_PROMPT -> Optional.of(UserPromptMessage.from(item.getUserPrompt(), supportImage));
-      case MESSAGE -> Optional.of(AssistantMessage.from(item.getMessage()));
+      case MESSAGE -> {
+        final var message = AssistantMessage.from(item.getMessage());
+        yield message.content().isBlank() ? Optional.empty() : Optional.of(message);
+      }
       case TOOL_CALL -> Optional.of(ToolCallMessage.from(item.getToolCall(), sameProvider));
       case TOOL_RESULT -> {
         final var result = item.getToolResult();

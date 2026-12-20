@@ -2,7 +2,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.zluo01.paloma.proto.v1.ChatRequest;
 import com.github.zluo01.paloma.proto.v1.ChatRequestMessage;
+import com.github.zluo01.paloma.proto.v1.ConversationItem;
 import com.github.zluo01.paloma.proto.v1.ConversationItem.ItemCase;
+import com.github.zluo01.paloma.proto.v1.ConversationMessage;
+import com.github.zluo01.paloma.proto.v1.MessageContentItem;
 import com.github.zluo01.paloma.proto.v1.ToolDefinition;
 import helper.Fixtures;
 import helpers.DeepSeekModels;
@@ -55,6 +58,26 @@ class DeepSeekCodecTest {
             ItemCase.MESSAGE));
 
     assertRequest(history, "request_w_toolcalls_after_result.json");
+  }
+
+  @Test
+  void blankMessageIsSkipped() throws IOException {
+    final var blank =
+        ChatRequestMessage.newBuilder()
+            .setItem(
+                ConversationItem.newBuilder()
+                    .setMessage(
+                        ConversationMessage.newBuilder()
+                            .addMessage(MessageContentItem.newBuilder().setContent(" "))))
+            .build();
+    final var history = new ArrayList<ChatRequestMessage>();
+    for (final ChatRequestMessage message :
+        without(Fixtures.history(Fixtures.RESPONSE_W_TOOLCALL), ItemCase.MESSAGE)) {
+      history.add(blank);
+      history.add(message);
+    }
+
+    assertRequest(history, "request_w_toolcall_no_text.json");
   }
 
   private static List<ChatRequestMessage> without(
