@@ -13,7 +13,8 @@ use ignore::{WalkBuilder, WalkState};
 use log::{debug, error, info, warn};
 use notify::{EventKind, RecursiveMode, event::ModifyKind};
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
+    Config as DebouncerConfig, DebounceEventResult, DebouncedEvent, Debouncer, NoCache,
+    new_debouncer_opt,
 };
 use nucleo_matcher::{
     Config, Matcher, Utf32Str,
@@ -215,8 +216,7 @@ impl FileSearch {
         // it only forwards affected directories to the maintenance thread.
         let (dirty_tx, dirty_rx) = mpsc::channel::<Vec<PathBuf>>();
         let debouncer: FsWatcher = new_debouncer_opt(
-            DEBOUNCE,
-            None,
+            DebouncerConfig::default().with_timeout(DEBOUNCE),
             move |result: DebounceEventResult| {
                 let Ok(events) = result else { return };
                 let dirs = dirty_dirs(&events);
@@ -226,7 +226,6 @@ impl FileSearch {
                 }
             },
             NoCache,
-            notify::Config::default(),
         )?;
         let watcher = Arc::new(Mutex::new(debouncer));
 
@@ -838,11 +837,9 @@ mod tests {
     fn test_watcher() -> Mutex<FsWatcher> {
         Mutex::new(
             new_debouncer_opt(
-                DEBOUNCE,
-                None,
+                DebouncerConfig::default().with_timeout(DEBOUNCE),
                 |_: DebounceEventResult| {},
                 NoCache,
-                notify::Config::default(),
             )
             .unwrap(),
         )
