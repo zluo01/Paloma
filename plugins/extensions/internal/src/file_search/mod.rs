@@ -11,7 +11,7 @@ use std::{
 use async_trait::async_trait;
 use ignore::{WalkBuilder, WalkState};
 use log::{debug, error, info, warn};
-use notify::{EventKind, RecursiveMode, event::ModifyKind};
+use notify::{EventKind, EventKindMask, RecursiveMode, event::ModifyKind};
 use notify_debouncer_full::{
     Config as DebouncerConfig, DebounceEventResult, DebouncedEvent, Debouncer, NoCache,
     new_debouncer_opt,
@@ -216,7 +216,7 @@ impl FileSearch {
         // it only forwards affected directories to the maintenance thread.
         let (dirty_tx, dirty_rx) = mpsc::channel::<Vec<PathBuf>>();
         let debouncer: FsWatcher = new_debouncer_opt(
-            DebouncerConfig::default().with_timeout(DEBOUNCE),
+            watcher_config(),
             move |result: DebounceEventResult| {
                 let Ok(events) = result else { return };
                 let dirs = dirty_dirs(&events);
@@ -339,6 +339,13 @@ fn dedupe_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
         kept.push(root);
     }
     kept
+}
+
+fn watcher_config() -> DebouncerConfig {
+    let events = EventKindMask::CREATE | EventKindMask::REMOVE | EventKindMask::MODIFY_NAME;
+    DebouncerConfig::default()
+        .with_timeout(DEBOUNCE)
+        .with_notify_config(notify::Config::default().with_event_kinds(events))
 }
 
 fn dirty_dirs(events: &[DebouncedEvent]) -> Vec<PathBuf> {
@@ -836,12 +843,7 @@ mod tests {
 
     fn test_watcher() -> Mutex<FsWatcher> {
         Mutex::new(
-            new_debouncer_opt(
-                DebouncerConfig::default().with_timeout(DEBOUNCE),
-                |_: DebounceEventResult| {},
-                NoCache,
-            )
-            .unwrap(),
+            new_debouncer_opt(watcher_config(), |_: DebounceEventResult| {}, NoCache).unwrap(),
         )
     }
 
