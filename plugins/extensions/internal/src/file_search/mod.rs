@@ -3,7 +3,7 @@ use std::{
     cmp::{Ordering, Reverse},
     collections::{BinaryHeap, HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock, atomic, atomic::AtomicUsize, mpsc},
+    sync::{Arc, RwLock, atomic, atomic::AtomicUsize, mpsc},
     thread,
     time::Duration,
 };
@@ -114,7 +114,6 @@ impl Eq for Candidate<'_> {}
 pub struct FileSearch {
     entries: Arc<RwLock<Vec<FileEntry>>>,
     roots: Vec<PathBuf>,
-    _watcher: Arc<Mutex<FsWatcher>>,
 }
 
 impl Capability for FileSearch {
@@ -213,37 +212,25 @@ impl FileSearch {
         let entries: Arc<RwLock<Vec<FileEntry>>> = Arc::new(RwLock::new(Vec::new()));
 
         let (events_tx, events_rx) = mpsc::channel::<DebounceEventResult>();
-        let debouncer: FsWatcher = new_debouncer_opt(watcher_config(), events_tx, NoCache)?;
-        let watcher = Arc::new(Mutex::new(debouncer));
+        let mut watcher: FsWatcher = new_debouncer_opt(watcher_config(), events_tx, NoCache)?;
 
         // initial index in the background
         {
             let entries = Arc::clone(&entries);
-            let watcher = Arc::clone(&watcher);
             let roots = roots.clone();
             thread::Builder::new()
-                .name("paloma-file-index".into())
+                .name("paloma-file-watch".into())
                 .spawn(move || {
                     let mut total = 0;
                     let count = AtomicUsize::new(0);
                     for root in &roots {
                         let scanned = scan(root, &count);
-                        watch_initial(root, &scanned, &watcher);
+                        watch_initial(root, &scanned, &mut watcher);
                         total += scanned.len();
                         entries.write().unwrap().extend(scanned);
                     }
                     info!("file_search: indexed {total} entries");
-                })
-                .expect("spawn file index thread");
-        }
 
-        {
-            let entries = Arc::clone(&entries);
-            let watcher = Arc::clone(&watcher);
-            let roots = roots.clone();
-            thread::Builder::new()
-                .name("paloma-file-watch".into())
-                .spawn(move || {
                     while let Ok(first) = events_rx.recv() {
                         // coalesce the whole backlog into one rescan cycle
                         let events: Vec<DebouncedEvent> = std::iter::once(first)
@@ -256,17 +243,13 @@ impl FileSearch {
                             continue;
                         }
                         debug!("file_search: rescanning {dirty:?}");
-                        rescan_dirs(&dirty, &roots, &entries, &watcher);
+                        rescan_dirs(&dirty, &roots, &entries, &mut watcher);
                     }
                 })
                 .expect("spawn file watch thread");
         }
 
-        Ok(Self {
-            entries,
-            roots,
-            _watcher: watcher,
-        })
+        Ok(Self { entries, roots })
     }
 }
 
@@ -415,31 +398,26 @@ fn dir_paths(entries: &[FileEntry]) -> impl Iterator<Item = &Path> {
 
 // FSEvents and ReadDirectoryChangesW are recursive natively
 #[cfg(any(target_os = "macos", windows))]
-fn watch_initial(root: &Path, _entries: &[FileEntry], watcher: &Mutex<FsWatcher>) {
-    let watched = watcher
-        .lock()
-        .unwrap()
-        .watch(root, RecursiveMode::Recursive)
-        .is_ok();
+fn watch_initial(root: &Path, _entries: &[FileEntry], watcher: &mut FsWatcher) {
+    let watched = watcher.watch(root, RecursiveMode::Recursive).is_ok();
     if !watched {
         warn!("file_search: failed to watch {root:?}; results may go stale");
     }
 }
 
 #[cfg(target_os = "linux")]
-fn watch_initial(root: &Path, entries: &[FileEntry], watcher: &Mutex<FsWatcher>) {
+fn watch_initial(root: &Path, entries: &[FileEntry], watcher: &mut FsWatcher) {
     watch_dirs(std::iter::once(root).chain(dir_paths(entries)), watcher);
 }
 
 /// The recursive root watch already covers directories created later.
 #[cfg(any(target_os = "macos", windows))]
-fn watch_dirs<'a>(_dirs: impl Iterator<Item = &'a Path>, _watcher: &Mutex<FsWatcher>) {}
+fn watch_dirs<'a>(_dirs: impl Iterator<Item = &'a Path>, _watcher: &mut FsWatcher) {}
 
 #[cfg(target_os = "linux")]
-fn watch_dirs<'a>(dirs: impl Iterator<Item = &'a Path>, watcher: &Mutex<FsWatcher>) {
-    let mut guard = watcher.lock().unwrap();
+fn watch_dirs<'a>(dirs: impl Iterator<Item = &'a Path>, watcher: &mut FsWatcher) {
     let failures = dirs
-        .filter(|dir| guard.watch(dir, RecursiveMode::NonRecursive).is_err())
+        .filter(|dir| watcher.watch(dir, RecursiveMode::NonRecursive).is_err())
         .count();
     if failures > 0 {
         warn!("file_search: failed to watch {failures} directories; results there may go stale");
@@ -447,13 +425,12 @@ fn watch_dirs<'a>(dirs: impl Iterator<Item = &'a Path>, watcher: &Mutex<FsWatche
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn unwatch_dirs(_dirs: &[PathBuf], _watcher: &Mutex<FsWatcher>) {}
+fn unwatch_dirs(_dirs: &[PathBuf], _watcher: &mut FsWatcher) {}
 
 #[cfg(target_os = "linux")]
-fn unwatch_dirs(dirs: &[PathBuf], watcher: &Mutex<FsWatcher>) {
-    let mut guard = watcher.lock().unwrap();
+fn unwatch_dirs(dirs: &[PathBuf], watcher: &mut FsWatcher) {
     for dir in dirs {
-        let _ = guard.unwatch(dir);
+        let _ = watcher.unwatch(dir);
     }
 }
 
@@ -508,7 +485,7 @@ fn rescan_dirs(
     dirty: &[PathBuf],
     roots: &[PathBuf],
     entries: &RwLock<Vec<FileEntry>>,
-    watcher: &Mutex<FsWatcher>,
+    watcher: &mut FsWatcher,
 ) {
     if dirty.is_empty() {
         return;
@@ -615,11 +592,7 @@ fn rescan_dirs(
 }
 
 /// Drop all removed files and subtrees in one pass over the index.
-fn apply_removals(
-    removals: &Removals,
-    entries: &RwLock<Vec<FileEntry>>,
-    watcher: &Mutex<FsWatcher>,
-) {
+fn apply_removals(removals: &Removals, entries: &RwLock<Vec<FileEntry>>, watcher: &mut FsWatcher) {
     if removals.files.is_empty() && removals.subtrees.is_empty() {
         return;
     }
@@ -832,10 +805,8 @@ mod tests {
         FileEntry::new(PathBuf::from(path), is_dir)
     }
 
-    fn test_watcher() -> Mutex<FsWatcher> {
-        Mutex::new(
-            new_debouncer_opt(watcher_config(), |_: DebounceEventResult| {}, NoCache).unwrap(),
-        )
+    fn test_watcher() -> FsWatcher {
+        new_debouncer_opt(watcher_config(), |_: DebounceEventResult| {}, NoCache).unwrap()
     }
 
     #[test]
@@ -992,14 +963,14 @@ mod tests {
     fn rescan_picks_up_created_files() {
         let root = TempDir::new().unwrap();
         let entries = RwLock::new(Vec::new());
-        let watcher = test_watcher();
+        let mut watcher = test_watcher();
 
         touch(&root.path().join("new.txt"));
         rescan_dirs(
             &[root.path().to_path_buf()],
             &[root.path().to_path_buf()],
             &entries,
-            &watcher,
+            &mut watcher,
         );
 
         let guard = entries.read().unwrap();
@@ -1015,13 +986,13 @@ mod tests {
             FileEntry::new(dir.clone(), true),
             FileEntry::new(dir.join("inner.txt"), false),
         ]);
-        let watcher = test_watcher();
+        let mut watcher = test_watcher();
 
         rescan_dirs(
             &[root.path().to_path_buf()],
             &[root.path().to_path_buf()],
             &entries,
-            &watcher,
+            &mut watcher,
         );
 
         assert!(entries.read().unwrap().is_empty());
@@ -1033,14 +1004,14 @@ mod tests {
         let target = root.path().join("thing");
         // indexed as a file, but on disk it is now a directory
         let entries = RwLock::new(vec![FileEntry::new(target.clone(), false)]);
-        let watcher = test_watcher();
+        let mut watcher = test_watcher();
         fs::create_dir(&target).unwrap();
 
         rescan_dirs(
             &[root.path().to_path_buf()],
             &[root.path().to_path_buf()],
             &entries,
-            &watcher,
+            &mut watcher,
         );
 
         let guard = entries.read().unwrap();
@@ -1057,7 +1028,7 @@ mod tests {
             FileEntry::new(root.path().join("a"), true),
             FileEntry::new(root.path().join("b"), true),
         ]);
-        let watcher = test_watcher();
+        let mut watcher = test_watcher();
         touch(&root.path().join("a/x.txt"));
         touch(&root.path().join("b/y.txt"));
 
@@ -1065,7 +1036,7 @@ mod tests {
             &[root.path().join("a"), root.path().join("b")],
             &[root.path().to_path_buf()],
             &entries,
-            &watcher,
+            &mut watcher,
         );
 
         let guard = entries.read().unwrap();
@@ -1080,13 +1051,13 @@ mod tests {
         let outside = TempDir::new().unwrap();
         touch(&outside.path().join("stray.txt"));
         let entries = RwLock::new(Vec::new());
-        let watcher = test_watcher();
+        let mut watcher = test_watcher();
 
         rescan_dirs(
             &[outside.path().to_path_buf()],
             &[root.path().to_path_buf()],
             &entries,
-            &watcher,
+            &mut watcher,
         );
 
         assert!(entries.read().unwrap().is_empty());
