@@ -128,7 +128,7 @@ public final class MainVerticle extends VerticleBase {
   }
 
   /** Worker Verticle only for flushing Protobuf response back in synchronize order. */
-  private static class MessageWriterVerticle extends VerticleBase {
+  private static final class MessageWriterVerticle extends VerticleBase {
     private final OutputStream stdout = new FileOutputStream(FileDescriptor.out);
 
     @Override
