@@ -24,7 +24,7 @@ use crate::{
 };
 
 pub struct TurnManager {
-    turn_map: Arc<DashMap<Uuid, TurnState>>,
+    turn_map: DashMap<Uuid, TurnState>,
     provider_controller: Arc<ProviderController>,
     session_manager_client: SessionManagerClient,
     permission_workflow_client: PermissionWorkflowManagerClient,
@@ -86,7 +86,7 @@ impl TurnManager {
         let (tx, rx) = mpsc::channel(TURN_MANAGER_CHANNEL_CAPACITY);
 
         let manager = Self {
-            turn_map: Arc::new(DashMap::new()),
+            turn_map: DashMap::new(),
             provider_controller,
             session_manager_client,
             permission_workflow_client,
