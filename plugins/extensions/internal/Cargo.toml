@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 async-trait = { workspace = true }
 exmex = "0.21.0"
-ignore = "0.4.34"
+ignore = "0.4.35"
 log = { workspace = true }
 mime_guess = "2.0.5"
 notify = "9.0.1"
@@ -34,7 +34,7 @@ wl-clipboard-rs = "0.9.5"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { workspace = true, default-features = false, features = ["std", "NSArray", "NSString", "NSEnumerator"] }
-plist = "1.10.4"
+plist = "1.10.5"
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, default-features = false, features = [
