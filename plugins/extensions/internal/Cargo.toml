@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 async-trait = { workspace = true }
-exmex = "0.21.0"
+exmex = "0.22.0"
 ignore = "0.4.35"
 log = { workspace = true }
 notify = "9.0.1"
